@@ -19,6 +19,7 @@ type Service struct {
 	URL, Token string
 	Owner      int64
 	Send       func(int64, string) error
+	SendPNG    func(int64, string, []byte) error
 	mu         sync.Mutex
 }
 type Request struct {
@@ -133,6 +134,29 @@ func (s *Service) step(ctx context.Context) error {
 			return e
 		}
 		response = sql.NullString{String: result.Text, Valid: true}
+	}
+	if payload, ok := parsePNGTable(response.String); ok {
+		if sent == 0 {
+			png, renderErr := renderPNGTable(payload)
+			if renderErr != nil {
+				return renderErr
+			}
+			if s.SendPNG == nil {
+				return fmt.Errorf("PNG sender is unavailable")
+			}
+			if err = s.SendPNG(chat, payload.Caption, png); err != nil {
+				return err
+			}
+		}
+		sent = len([]rune(response.String))
+		if _, err = s.DB.ExecContext(ctx, `UPDATE codex_jobs SET sent_chars=? WHERE id=?`, sent, id); err != nil {
+			return err
+		}
+		_, err = s.DB.ExecContext(ctx, `UPDATE codex_jobs SET done=TRUE WHERE id=?`, id)
+		if err == nil {
+			_, _ = s.DB.ExecContext(ctx, `DELETE FROM codex_jobs WHERE done=TRUE AND created_at < NOW()-INTERVAL 30 DAY`)
+		}
+		return err
 	}
 	runes := []rune(response.String)
 	for sent < len(runes) {

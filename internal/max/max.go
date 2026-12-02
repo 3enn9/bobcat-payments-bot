@@ -4,6 +4,7 @@ import (
 	"PaymentsBot/internal/codexagent"
 	"PaymentsBot/internal/db"
 	"PaymentsBot/internal/payments"
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -128,6 +129,19 @@ func (m *MaxService) SendFileAndPhotosToGroup(groupName, fileName string, reader
 // SendDirectMessage addresses a private dialog by user ID, including updates without chat_id.
 func (m *MaxService) SendDirectMessage(userID int64, text string) error {
 	return m.Bot.Messages.Send(context.Background(), maxbot.NewMessage().SetUser(userID).SetText(text))
+}
+
+func (m *MaxService) SendDirectPNG(userID int64, caption string, png []byte) error {
+	ctx := context.Background()
+	tokens, err := m.Bot.Uploads.UploadPhotoFromReaderWithName(ctx, bytes.NewReader(png), "table.png")
+	if err != nil {
+		return fmt.Errorf("upload PNG: %w", err)
+	}
+	msg := maxbot.NewMessage().SetUser(userID).SetText(caption).AddPhoto(tokens)
+	if err := m.Bot.Messages.Send(ctx, msg); err != nil {
+		return fmt.Errorf("send PNG: %w", err)
+	}
+	return nil
 }
 
 func (m *MaxService) SendMessageInGroupID(chatID int64, message string) error {
