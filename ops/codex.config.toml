@@ -16,7 +16,7 @@ command = "/agent"
 args = ["tools"]
 env_vars = ["AGENT_DB_USER", "AGENT_DB_PASS", "AGENT_DB_ADDR", "AGENT_DB_NAME", "CODEX_PROJECT_ADMIN"]
 required = true
-enabled_tools = ["schema", "query", "logs", "source", "execute_sql", "project_control"]
+enabled_tools = ["schema", "query", "logs", "source", "execute_sql", "project_control", "workbook_files", "workbook_sheets", "workbook_read"]
 default_tools_approval_mode = "approve"
 tool_timeout_sec = 10
 
