@@ -346,6 +346,10 @@ func (p party) name() string {
 }
 
 type event struct {
+	State struct {
+		Code string `json:"Код"`
+		Name string `json:"Название"`
+	} `json:"Состояние"`
 	ID          string       `json:"Идентификатор"`
 	DateTime    string       `json:"ДатаВремя"`
 	Name        string       `json:"Название"`
@@ -366,6 +370,22 @@ type signature struct {
 }
 
 func eventSignedByCounterparty(d document, e event) bool {
+	if d.Direction != "Исходящий" {
+		return false
+	}
+	switch strings.TrimSpace(e.Name) {
+	case "Утверждение", "Утверждено", "Уведомление о приеме":
+	default:
+		return false
+	}
+	// On outgoing documents event state 7 means the recipient signed and returned them.
+	// The change feed can omit the recipient's certificate.
+	if code := strings.TrimSpace(e.State.Code); code != "" {
+		return code == "7"
+	}
+	if strings.EqualFold(strings.TrimSpace(e.State.Name), "Утверждено") {
+		return true
+	}
 	for _, a := range e.Attachments {
 		for _, s := range a.Signatures {
 			if signatureBelongsToCounterparty(d, s) {
