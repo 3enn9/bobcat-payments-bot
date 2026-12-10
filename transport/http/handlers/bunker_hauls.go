@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -18,6 +19,42 @@ import (
 
 	"github.com/gorilla/mux"
 )
+
+func (h *MiniAppHandler) ChangeBunkerHaulMessage(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if r.Method == http.MethodOptions {
+		return
+	}
+	id, err := strconv.ParseInt(mux.Vars(r)["id"], 10, 64)
+	surname := strings.TrimSpace(r.URL.Query().Get("surname"))
+	date, dateErr := time.ParseInLocation("2006-01-02", r.URL.Query().Get("date"), clock.Now().Location())
+	if err != nil || id <= 0 || surname == "" || dateErr != nil {
+		http.Error(w, `{"error":"Некорректный рейс"}`, http.StatusBadRequest)
+		return
+	}
+	var text *string
+	if r.Method == http.MethodPut {
+		var input struct {
+			Text string `json:"text"`
+		}
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 256*1024)).Decode(&input) != nil || strings.TrimSpace(input.Text) == "" || len(input.Text) > 65535 {
+			http.Error(w, `{"error":"Введите текст рейса допустимой длины"}`, http.StatusBadRequest)
+			return
+		}
+		text = &input.Text
+	}
+	err = h.db.ChangeBunkerHaulMessage(id, surname, date, text)
+	if err == sql.ErrNoRows {
+		http.Error(w, `{"error":"Рейс не найден"}`, http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		log.Printf("change haul %d: %v", id, err)
+		http.Error(w, `{"error":"Не удалось изменить рейс"}`, http.StatusInternalServerError)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string]bool{"success": true})
+}
 
 func (h *MiniAppHandler) SuggestBunkerHaulSurnames(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")

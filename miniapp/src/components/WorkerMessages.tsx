@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import HaulActions from "./HaulActions";
 import {
   getBunkerHaulReportComment,
   listBunkerHaulMessages,
@@ -723,6 +724,13 @@ export default function WorkerMessages() {
                         {method.label}
                       </button>
                     ))}
+                    <HaulActions message={message} surname={surname} date={date} onSaved={(text) => {
+                      setMessages(current => text === null
+                        ? current.filter(item => item.id !== message.id)
+                        : current.map(item => item.id === message.id ? { ...item, text } : item));
+                      setReportSent(false);
+                      if (text === null) void refreshReportCashOperations();
+                    }} />
                   </div>
                   {selectedMethods.filter((kind) => kind !== "base" && kind !== "rsm").map((kind) => (
                     <label className="invoice-field" key={kind}>

@@ -250,5 +250,6 @@ func NewRouter(
 		miniApp.DeleteWorkerCashEntry,
 	).Methods(http.MethodDelete, http.MethodOptions)
 
+	router.HandleFunc("/api/miniapp/bunker-hauls/{id:[0-9]+}", miniApp.ChangeBunkerHaulMessage).Methods(http.MethodPut, http.MethodDelete, http.MethodOptions)
 	return router
 }

@@ -196,6 +196,32 @@ type BunkerHaulAnnotation struct {
 	Amount float64 `json:"amount"`
 }
 
+// ChangeBunkerHaulMessage updates the report copy. A nil text removes the haul.
+func (d *Database) ChangeBunkerHaulMessage(id int64, surname string, date time.Time, text *string) error {
+	tx, err := d.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var found int64
+	err = tx.QueryRow(`SELECT h.id FROM bunker_hauls h
+		JOIN bunker_haul_senders s ON s.sender_id = h.sender_id
+		WHERE h.id = ? AND s.surname = ? AND h.message_date >= ? AND h.message_date < ?
+		FOR UPDATE`, id, surname, date.Format("2006-01-02"), date.AddDate(0, 0, 1).Format("2006-01-02")).Scan(&found)
+	if err != nil {
+		return err
+	}
+	if text == nil {
+		_, err = tx.Exec(`DELETE FROM bunker_hauls WHERE id = ?`, id)
+	} else {
+		_, err = tx.Exec(`UPDATE bunker_hauls SET message_text = ? WHERE id = ?`, *text, id)
+	}
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 type BunkerHaulTextMessage struct {
 	ID          int64                  `json:"id"`
 	SentAt      string                 `json:"sentAt"`
