@@ -13,7 +13,7 @@ COPY --from=builder /usr/local/go /usr/local/go
 ENV PATH=/usr/local/go/bin:$PATH
 ENV GOCACHE=/cache/go-build GOPATH=/cache/go-path GOTMPDIR=/cache/tmp npm_config_cache=/cache/npm
 COPY ops/codex.config.toml /etc/codex/config.toml
-RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends git poppler-utils && rm -rf /var/lib/apt/lists/*
 RUN ln -s /usr/local/go/bin/go /usr/bin/go && ln -s /usr/local/go/bin/gofmt /usr/bin/gofmt
 RUN mkdir -p /workspace /state /cache/tmp && chown -R node:node /workspace /state /cache
 USER node
