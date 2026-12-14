@@ -32,6 +32,26 @@ The optional Alloy service forwards logs from the `app` container to Grafana Clo
 The Alloy service reads Docker metadata through `/var/run/docker.sock` and tails the Snap Docker log directory mounted read-only. Treat access to the Docker socket as privileged. Logs are sent to Grafana Cloud, so avoid logging credentials, webhook request bodies, or full payment objects.
 
 vps ssh root@144.31.188.194
+
+## App health alerts
+
+The app container exposes `/health`, and Docker marks it unhealthy if it stops
+responding. A host systemd timer checks that health state once a minute and sends
+a Telegram alert after a sustained failure, then a recovery message when the app
+is healthy again. Install or refresh the monitor on the VPS after pulling changes:
+
+```sh
+install -m 0644 ops/paymentsbot-watchdog.service /etc/systemd/system/
+install -m 0644 ops/paymentsbot-watchdog.timer /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now paymentsbot-watchdog.timer
+```
+
+The watchdog uses the app's `BOT_TOKEN` and alerts chat `877804669` by default.
+Set `SERVER_ALERT_CHAT_ID` in the VPS `.env` to override the destination. Since
+the watchdog runs on the VPS, an external uptime monitor is still needed to alert
+while the whole VPS is powered off or unreachable.
+
 ## Private Codex assistant in MAX
 
 The VPS has the optional project administration assistant enabled for the configured owner.

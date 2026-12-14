@@ -14,6 +14,10 @@ func NewRouter(
 	miniApp *handlers.MiniAppHandler,
 ) *mux.Router {
 	router := mux.NewRouter().StrictSlash(true)
+	router.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	}).Methods(http.MethodGet)
 
 	router.HandleFunc(
 		"/telegram/webhook",

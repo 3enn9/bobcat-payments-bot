@@ -1,0 +1,9 @@
+[Unit]
+Description=Check PaymentsBot app health and notify owner
+After=docker.service snap.docker.dockerd.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/root/bobcat-payments-bot
+ExecStart=/usr/bin/python3 /root/bobcat-payments-bot/ops/paymentsbot-watchdog.py
+TimeoutStartSec=30
