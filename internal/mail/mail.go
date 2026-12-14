@@ -30,6 +30,11 @@ type SentCopyError struct {
 	Err error
 }
 
+type DraftAttachment struct {
+	FileName string
+	PDF      []byte
+}
+
 func (e *SentCopyError) Error() string {
 	return fmt.Sprintf("письмо отправлено, но копию не удалось сохранить в папку «Отправленные»: %v", e.Err)
 }
@@ -108,13 +113,17 @@ func (s *Service) SendPDF(to, subject, fileName string, pdf []byte) error {
 // SaveDraftPDF appends an unsent message with one PDF attachment to Drafts.
 // It deliberately omits the To header so the draft has no recipient.
 func (s *Service) SaveDraftPDF(subject, fileName string, pdf []byte) error {
+	return s.SaveDraftPDFs(subject, []DraftAttachment{{FileName: fileName, PDF: pdf}})
+}
+
+// SaveDraftPDFs appends an unsent message with multiple PDF attachments to Drafts.
+func (s *Service) SaveDraftPDFs(subject string, attachments []DraftAttachment) error {
 	if s == nil || s.IMAPHost == "" || s.IMAPUser == "" || s.IMAPPass == "" {
 		return fmt.Errorf("IMAP не настроен для сохранения черновиков")
 	}
 	subject = strings.TrimSpace(strings.NewReplacer("\r", " ", "\n", " ").Replace(subject))
-	fileName = strings.TrimSpace(fileName)
-	if fileName == "" || len(pdf) == 0 {
-		return fmt.Errorf("пустое имя файла или PDF")
+	if len(attachments) == 0 {
+		return fmt.Errorf("нет PDF для черновика")
 	}
 	from := s.From
 	if from == "" {
@@ -127,12 +136,19 @@ func (s *Service) SaveDraftPDF(subject, fileName string, pdf []byte) error {
 	message.WriteString("Date: " + time.Now().Format(time.RFC1123Z) + "\r\n")
 	message.WriteString("MIME-Version: 1.0\r\n")
 	message.WriteString("Content-Type: multipart/mixed; boundary=\"" + boundary + "\"\r\n\r\n")
-	message.WriteString("--" + boundary + "\r\n")
-	message.WriteString("Content-Type: application/pdf\r\n")
-	message.WriteString("Content-Transfer-Encoding: base64\r\n")
-	contentDisposition := mime.FormatMediaType("attachment", map[string]string{"filename": fileName})
-	message.WriteString("Content-Disposition: " + contentDisposition + "\r\n\r\n")
-	message.WriteString(wrapBase64(pdf))
+	for _, attachment := range attachments {
+		fileName := strings.TrimSpace(attachment.FileName)
+		if fileName == "" || len(attachment.PDF) == 0 {
+			return fmt.Errorf("пустое имя файла или PDF")
+		}
+		message.WriteString("--" + boundary + "\r\n")
+		message.WriteString("Content-Type: application/pdf\r\n")
+		message.WriteString("Content-Transfer-Encoding: base64\r\n")
+		contentDisposition := mime.FormatMediaType("attachment", map[string]string{"filename": fileName})
+		message.WriteString("Content-Disposition: " + contentDisposition + "\r\n\r\n")
+		message.WriteString(wrapBase64(attachment.PDF))
+		message.WriteString("\r\n")
+	}
 	message.WriteString("\r\n--" + boundary + "--\r\n")
 
 	return s.appendToIMAP("Drafts", "(\\Draft)", message.Bytes())

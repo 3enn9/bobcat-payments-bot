@@ -29,7 +29,7 @@ type TelegramInvoiceNotifier interface {
 }
 
 type DraftWriter interface {
-	SaveDraftPDF(subject, fileName string, pdf []byte) error
+	SaveDraftPDFs(subject string, attachments []mail.DraftAttachment) error
 }
 
 type Importer struct {
@@ -92,9 +92,44 @@ func (im *Importer) poll() error {
 	}
 
 	for _, msg := range messages {
+		draftAttachments := make([]mail.DraftAttachment, 0, len(msg.Attachments))
+		draftSubject := ""
 		for _, att := range msg.Attachments {
-			if err := im.importAttachment(att, true, false); err != nil {
+			err := im.importAttachment(att, true, false)
+			if err != nil {
 				log.Printf("accountant uid=%d file=%s: %v", msg.UID, att.Filename, err)
+			}
+			if im.Drafts == nil || (err != nil && !errors.Is(err, errInvoiceUpdated)) {
+				continue
+			}
+
+			name := strings.TrimSpace(att.Filename)
+			var stampedPDF []byte
+			switch {
+			case invoice.IsInvoiceFilename(name):
+				data, parseErr := invoice.ParsePDF(att.Bytes)
+				if parseErr != nil {
+					continue
+				}
+				stampedPDF, err = invoice.StampSupplierPDF(att.Bytes, data)
+				draftSubject = name
+			case invoice.IsSSTUPD(att.Bytes):
+				stampedPDF, err = invoice.StampSSTUPD(att.Bytes)
+				if draftSubject == "" {
+					draftSubject = name
+				}
+			default:
+				continue
+			}
+			if err != nil {
+				log.Printf("accountant draft stamp file=%s: %v", name, err)
+				continue
+			}
+			draftAttachments = append(draftAttachments, mail.DraftAttachment{FileName: name, PDF: stampedPDF})
+		}
+		if len(draftAttachments) > 0 {
+			if err := im.Drafts.SaveDraftPDFs(draftSubject, draftAttachments); err != nil {
+				log.Printf("accountant draft save uid=%d: %v", msg.UID, err)
 			}
 		}
 	}
@@ -218,6 +253,9 @@ func (im *Importer) importAttachment(att mail.Attachment, notify, replace bool) 
 		}
 		return nil
 	}
+	if invoice.IsSSTUPD(att.Bytes) {
+		return nil
+	}
 	if !invoice.IsInvoiceFilename(name) {
 		return nil
 	}
@@ -239,15 +277,6 @@ func (im *Importer) importAttachment(att mail.Attachment, notify, replace bool) 
 	if err != nil {
 		return err
 	}
-	if notify && im.Drafts != nil {
-		stampedPDF, stampErr := invoice.StampSupplierPDF(att.Bytes, data)
-		if stampErr != nil {
-			log.Printf("accountant draft stamp invoice=%d file=%s: %v", data.Number, name, stampErr)
-		} else if draftErr := im.Drafts.SaveDraftPDF(name, name, stampedPDF); draftErr != nil {
-			log.Printf("accountant draft save invoice=%d file=%s: %v", data.Number, name, draftErr)
-		}
-	}
-
 	if notify {
 		caption := fmt.Sprintf("%s\n%s", name, data.BuyerName)
 		pages, err := invoice.PDFToImages(att.Bytes, 150)
