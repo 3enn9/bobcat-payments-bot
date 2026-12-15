@@ -42,3 +42,21 @@ func (m *MaxService) saveBunkerHaulMessage(upd *schemes.MessageCreatedUpdate) er
 	}
 	return nil
 }
+
+func (m *MaxService) updateBunkerHaulMessage(upd *schemes.MessageEditedUpdate) error {
+	message := upd.Message
+	if upd.GetChatID() != bunkerHaulsChatID || message.Sender.IsBot {
+		return nil
+	}
+	messageID := strings.TrimSpace(message.Body.Mid)
+	text := strings.TrimSpace(message.Body.Text)
+	if messageID == "" || text == "" {
+		return nil
+	}
+
+	if err := m.db.UpdateBunkerHaulMessageText(upd.GetChatID(), messageID, text); err != nil {
+		log.Printf("max bunker_hauls: update message mid=%s: %v", messageID, err)
+		return fmt.Errorf("update bunker haul message: %w", err)
+	}
+	return nil
+}

@@ -501,3 +501,16 @@ func (d *Database) SaveBunkerHaulMessage(
 	}
 	return nil
 }
+
+func (d *Database) UpdateBunkerHaulMessageText(chatID int64, messageID, text string) error {
+	if err := d.EnsureBunkerHaulsTable(); err != nil {
+		return err
+	}
+	text = strings.Join(strings.Fields(text), " ")
+	_, err := d.DB.Exec(`
+		UPDATE bunker_hauls
+		SET message_text = ?
+		WHERE max_chat_id = ? AND max_message_id = ?
+	`, text, chatID, strings.TrimSpace(messageID))
+	return err
+}

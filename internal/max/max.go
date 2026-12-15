@@ -202,7 +202,11 @@ func (m *MaxService) Updates(update schemes.UpdateInterface) error {
 		}
 
 	case *schemes.MessageEditedUpdate:
-		// Rogatka group message import is paused.
+		if upd.GetChatID() == bunkerHaulsChatID {
+			if err := m.updateBunkerHaulMessage(upd); err != nil {
+				return err
+			}
+		}
 
 	case *schemes.BotStartedUpdate:
 		m.handleBotStarted(upd)
