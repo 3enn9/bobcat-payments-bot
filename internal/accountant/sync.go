@@ -113,8 +113,8 @@ func (im *Importer) poll() error {
 				}
 				stampedPDF, err = invoice.StampSupplierPDF(att.Bytes, data)
 				draftSubject = name
-			case invoice.IsSSTUPD(att.Bytes):
-				stampedPDF, err = invoice.StampSSTUPD(att.Bytes)
+			case invoice.IsSupplierUPD(att.Bytes):
+				stampedPDF, err = invoice.StampSupplierUPD(att.Bytes)
 				if draftSubject == "" {
 					draftSubject = name
 				}
@@ -253,7 +253,7 @@ func (im *Importer) importAttachment(att mail.Attachment, notify, replace bool) 
 		}
 		return nil
 	}
-	if invoice.IsSSTUPD(att.Bytes) {
+	if invoice.IsSupplierUPD(att.Bytes) {
 		return nil
 	}
 	if !invoice.IsInvoiceFilename(name) {

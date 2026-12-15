@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/xml"
 	"fmt"
+	"image/png"
 	"math"
 	"os/exec"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -85,50 +87,105 @@ func StampSupplierPDF(raw []byte, data *PDFData) ([]byte, error) {
 	return stamped.Bytes(), nil
 }
 
-// IsSSTUPD reports whether raw is an SST universal transfer document.
+type updStampConfig struct {
+	inn            string
+	surname        string
+	sealFile       string
+	signatureFile  string
+	signatureCount int
+}
+
+var reUPDSellerINN = regexp.MustCompile(`(?i)ИНН\s*(?:/\s*КПП)?\s+продавца\s*:\s*(\d{10,12})`)
+
+var updStampConfigs = []updStampConfig{
+	{inn: "6454116198", surname: "моисеенко", sealFile: "сст без росписи.png", signatureFile: "painting.png", signatureCount: 4},
+	{inn: "645115810154", surname: "скрипниченко", sealFile: "сан без росписи.png", signatureFile: "роспись сан.png", signatureCount: 3},
+	{inn: "645499004617", surname: "архипов", sealFile: "анн без росписи.png", signatureFile: "роспись анн.png", signatureCount: 3},
+	{inn: "645401925283", surname: "архипов", sealFile: "анв без росписи.png", signatureFile: "роспись анв.png", signatureCount: 3},
+	{inn: "645407904794", surname: "архипов", sealFile: "адн без росписи.png", signatureFile: "роспись адн.png", signatureCount: 3},
+}
+
+func supplierUPDConfig(text string) (updStampConfig, bool) {
+	text = strings.ToLower(strings.Join(strings.Fields(text), " "))
+	if !strings.Contains(text, "универсальный передаточный документ") {
+		return updStampConfig{}, false
+	}
+	match := reUPDSellerINN.FindStringSubmatch(text)
+	if match == nil {
+		return updStampConfig{}, false
+	}
+	for _, config := range updStampConfigs {
+		if match[1] == config.inn {
+			return config, true
+		}
+	}
+	return updStampConfig{}, false
+}
+
+// IsSupplierUPD reports whether raw is a supported supplier's universal
+// transfer document.
+func IsSupplierUPD(raw []byte) bool {
+	text, err := ExtractPDFText(raw)
+	if err != nil {
+		return false
+	}
+	_, ok := supplierUPDConfig(text)
+	return ok
+}
+
+// IsSSTUPD is kept for callers that specifically handle SST documents.
 func IsSSTUPD(raw []byte) bool {
 	text, err := ExtractPDFText(raw)
 	if err != nil {
 		return false
 	}
-	text = strings.ToLower(strings.Join(strings.Fields(text), " "))
-	return strings.Contains(text, "универсальный передаточный документ") && strings.Contains(text, "6454116198")
+	config, ok := supplierUPDConfig(text)
+	return ok && config.inn == "6454116198"
 }
 
-// StampSSTUPD overlays the SST seal and the four supplier signatures on the
-// seller's signature fields in a universal transfer document.
+// StampSSTUPD applies the SST seal and signatures to an SST transfer document.
 func StampSSTUPD(raw []byte) ([]byte, error) {
+	return StampSupplierUPD(raw)
+}
+
+// StampSupplierUPD overlays the supplier's seal and signatures on the seller's
+// signature fields in a supported universal transfer document.
+func StampSupplierUPD(raw []byte) ([]byte, error) {
 	api.DisableConfigDir()
 	if len(raw) == 0 {
 		return nil, fmt.Errorf("пустой PDF")
+	}
+	text, err := ExtractPDFText(raw)
+	if err != nil {
+		return nil, fmt.Errorf("не удалось прочитать текст УПД: %w", err)
+	}
+	config, ok := supplierUPDConfig(text)
+	if !ok {
+		return nil, fmt.Errorf("УПД поставщика не распознан")
 	}
 	page, ok := lastPDFTextPage(raw)
 	if !ok || page.Width <= 0 || page.Height <= 0 {
 		return nil, fmt.Errorf("не удалось прочитать текстовые координаты УПД")
 	}
-	if !IsSSTUPD(raw) {
-		return nil, fmt.Errorf("PDF не распознан как УПД ССТ")
-	}
 
 	const pointsPerMM = 72.0 / 25.4
-	painting, err := stampFiles.ReadFile("stamps/painting.png")
+	signature, err := stampFiles.ReadFile("stamps/" + config.signatureFile)
 	if err != nil {
-		return nil, fmt.Errorf("не удалось прочитать подпись: %w", err)
+		return nil, fmt.Errorf("не удалось прочитать подпись поставщика: %w", err)
 	}
-	seal, err := stampFiles.ReadFile("stamps/сст без росписи.png")
+	seal, err := stampFiles.ReadFile("stamps/" + config.sealFile)
 	if err != nil {
-		return nil, fmt.Errorf("не удалось прочитать печать ССТ: %w", err)
+		return nil, fmt.Errorf("не удалось прочитать печать поставщика: %w", err)
 	}
 
-	// Pair each seller-side Моисеенко name with the (подпись) field directly
-	// to its left. This ignores the corresponding empty buyer-side fields.
+	// Pair each seller surname with the nearest (подпись) field on its left.
 	type field struct{ x, y float64 }
-	names := make([]field, 0, 4)
-	labels := make([]field, 0, 4)
+	names := make([]field, 0, config.signatureCount)
+	labels := make([]field, 0, config.signatureCount)
 	sealLabel := field{}
 	for _, word := range page.Words {
 		switch normalizedPDFWord(word.Text) {
-		case "моисеенко":
+		case config.surname:
 			names = append(names, field{x: word.XMin, y: word.YMin})
 		case "подпись":
 			labels = append(labels, field{x: word.XMin, y: word.YMax})
@@ -148,7 +205,7 @@ func StampSSTUPD(raw []byte) ([]byte, error) {
 		x     int
 		y     int
 	}
-	signaturePositions := make([]overlay, 0, 4)
+	signaturePositions := make([]overlay, 0, config.signatureCount)
 	for _, name := range names {
 		best := -1
 		bestDistance := 1e9
@@ -169,18 +226,18 @@ func StampSSTUPD(raw []byte) ([]byte, error) {
 		gapMM := (name.x - label.x) / pointsPerMM
 		widthMM := math.Min(24, gapMM-2)
 		if widthMM < 12 {
-			return nil, fmt.Errorf("недостаточно места для подписи Моисеенко")
+			return nil, fmt.Errorf("недостаточно места для подписи %s", config.surname)
 		}
 		xMM := label.x/pointsPerMM + 1
 		yMM := (page.Height-label.y)/pointsPerMM + 1
 		pageWidthMM := page.Width / pointsPerMM
 		scale := widthMM / pageWidthMM
 		signaturePositions = append(signaturePositions, overlay{
-			image: painting, scale: scale, x: int(xMM), y: int(yMM),
+			image: signature, scale: scale, x: int(xMM), y: int(yMM),
 		})
 	}
-	if len(signaturePositions) != 4 {
-		return nil, fmt.Errorf("ожидалось 4 подписи Моисеенко, найдено %d", len(signaturePositions))
+	if len(signaturePositions) != config.signatureCount {
+		return nil, fmt.Errorf("ожидалось %d подписей %s, найдено %d", config.signatureCount, config.surname, len(signaturePositions))
 	}
 	if sealLabel.x == 0 {
 		return nil, fmt.Errorf("не найдена метка печати продавца «М.П.»")
@@ -191,11 +248,21 @@ func StampSSTUPD(raw []byte) ([]byte, error) {
 		return nil, fmt.Errorf("не удалось определить страницы УПД")
 	}
 	pageWidthMM := page.Width / pointsPerMM
-	// Keep the same physical seal size as on SST invoices.
-	sealWidthMM := 46.4
+	// Match each seal's physical width to the size already used on invoices.
+	sealScaleOnInvoice := 0.184
+	if config.inn == "645499004617" {
+		sealScaleOnInvoice = 0.23
+	} else if isStamp20PercentLarger(supplierStampCode("", config.inn)) {
+		sealScaleOnInvoice *= 1.2
+	}
+	sealWidthMM := sealScaleOnInvoice * 210
 	sealScale := sealWidthMM / pageWidthMM
 	sealX := int(sealLabel.x/pointsPerMM - sealWidthMM/2)
-	sealHeightMM := sealWidthMM * 1219 / 1290
+	sealConfig, err := png.DecodeConfig(bytes.NewReader(seal))
+	if err != nil || sealConfig.Width < 1 {
+		return nil, fmt.Errorf("не удалось прочитать размеры печати УПД")
+	}
+	sealHeightMM := sealWidthMM * float64(sealConfig.Height) / float64(sealConfig.Width)
 	sealY := int(math.Max(0, (page.Height-sealLabel.y)/pointsPerMM-sealHeightMM/2))
 	pageSelector := []string{strconv.Itoa(pageCount)}
 	result := raw
@@ -213,7 +280,7 @@ func StampSSTUPD(raw []byte) ([]byte, error) {
 		return nil
 	}
 	if err := apply(seal, sealScale, sealX, sealY); err != nil {
-		return nil, fmt.Errorf("не удалось наложить печать ССТ на УПД: %w", err)
+		return nil, fmt.Errorf("не удалось наложить печать на УПД: %w", err)
 	}
 	for _, signature := range signaturePositions {
 		if err := apply(signature.image, signature.scale, signature.x, signature.y); err != nil {
