@@ -115,7 +115,7 @@ func StampSSTUPD(raw []byte) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("не удалось прочитать подпись: %w", err)
 	}
-	seal, err := stampFiles.ReadFile("stamps/sst-print.png")
+	seal, err := stampFiles.ReadFile("stamps/сст без росписи.png")
 	if err != nil {
 		return nil, fmt.Errorf("не удалось прочитать печать ССТ: %w", err)
 	}
