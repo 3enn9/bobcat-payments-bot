@@ -26,6 +26,7 @@ type MaxService struct {
 
 const bunkerHaulsChatID int64 = -72500542391615
 const bunkerHaulReportsChatID int64 = -81463756864224
+const bunkerHaulReportDeletePayload = "bunker_report:delete"
 
 func NewMaxService(token string, payments *payments.PaymentsService, database *db.Database) (*MaxService, error) {
 	api, err := maxbot.New(token)
@@ -65,11 +66,17 @@ func (m *MaxService) SendPhotosToChat(chatID int64, text string, photos []PhotoU
 }
 
 func (m *MaxService) SendBunkerHaulReport(caption string, photos []PhotoUpload) error {
-	return m.SendPhotosToChat(bunkerHaulReportsChatID, caption, photos)
+	return m.sendPhotosToChat(bunkerHaulReportsChatID, caption, photos, m.bunkerHaulReportKeyboard())
 }
 
 func (m *MaxService) SendBunkerHaulReportToChat(chatID int64, caption string, photos []PhotoUpload) error {
-	return m.SendPhotosToChat(chatID, caption, photos)
+	return m.sendPhotosToChat(chatID, caption, photos, m.bunkerHaulReportKeyboard())
+}
+
+func (m *MaxService) bunkerHaulReportKeyboard() *maxbot.Keyboard {
+	keyboard := m.Bot.Messages.NewKeyboardBuilder()
+	keyboard.AddRow().AddCallback("Удалить", schemes.NEGATIVE, bunkerHaulReportDeletePayload)
+	return keyboard
 }
 
 func (m *MaxService) sendPhotosToChat(chatID int64, text string, photos []PhotoUpload, keyboard *maxbot.Keyboard) error {
@@ -188,7 +195,11 @@ func (m *MaxService) Updates(update schemes.UpdateInterface) error {
 		m.handleMessage(upd)
 
 	case *schemes.MessageCallbackUpdate:
-		m.handleDaysOffCallback(upd)
+		if strings.TrimSpace(upd.Callback.Payload) == bunkerHaulReportDeletePayload {
+			m.handleBunkerHaulReportDeleteCallback(upd)
+		} else {
+			m.handleDaysOffCallback(upd)
+		}
 
 	case *schemes.MessageEditedUpdate:
 		// Rogatka group message import is paused.

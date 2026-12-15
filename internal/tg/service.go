@@ -74,14 +74,6 @@ func (s *TelegramService) sendInvoicePhoto(topicID, pageIndex int, caption strin
 	form := multipart.NewWriter(&body)
 	_ = form.WriteField("chat_id", strconv.FormatInt(s.invoicesChatID, 10))
 	_ = form.WriteField("message_thread_id", strconv.Itoa(topicID))
-	keyboard := tgbotapi.NewInlineKeyboardMarkup(tgbotapi.NewInlineKeyboardRow(
-		tgbotapi.NewInlineKeyboardButtonData("Удалить", "delete_invoice_report"),
-	))
-	keyboardJSON, err := json.Marshal(keyboard)
-	if err != nil {
-		return 0, err
-	}
-	_ = form.WriteField("reply_markup", string(keyboardJSON))
 	if pageIndex == 0 && caption != "" {
 		_ = form.WriteField("caption", caption)
 	}
@@ -182,9 +174,6 @@ func (s *TelegramService) SendMessageInGroupName(nameGroup string, message strin
 }
 
 func (s *TelegramService) Updates(u tgbotapi.Update) error {
-	if u.CallbackQuery != nil {
-		return s.handleCallback(u.CallbackQuery)
-	}
 	if u.Message == nil {
 		return messenger.ErrMessageEmpty
 	}
@@ -238,28 +227,4 @@ func (s *TelegramService) Updates(u tgbotapi.Update) error {
 	}
 
 	return nil
-}
-
-func (s *TelegramService) handleCallback(query *tgbotapi.CallbackQuery) error {
-	if query.Data != "delete_invoice_report" {
-		_, err := s.bot.Request(tgbotapi.NewCallback(query.ID, ""))
-		return err
-	}
-	if query.Message == nil {
-		_, err := s.bot.Request(tgbotapi.NewCallback(query.ID, "Не удалось определить сообщение"))
-		return err
-	}
-
-	message := query.Message
-	_, deleteErr := s.bot.Request(tgbotapi.NewDeleteMessage(message.Chat.ID, message.MessageID))
-	callbackText := "Фото отчёта удалено"
-	if deleteErr != nil {
-		log.Printf("delete invoice report message chat=%d message=%d: %v", message.Chat.ID, message.MessageID, deleteErr)
-		callbackText = "Не удалось удалить фото отчёта"
-	}
-	_, callbackErr := s.bot.Request(tgbotapi.NewCallback(query.ID, callbackText))
-	if deleteErr != nil {
-		return deleteErr
-	}
-	return callbackErr
 }
