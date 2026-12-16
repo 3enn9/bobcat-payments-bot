@@ -100,6 +100,20 @@ func FetchNewPDF(cfg IMAPConfig, lastUID uint32) ([]Message, uint32, error) {
 	return fetchMessagesByUID(c, cfg, newUIDs, lastUID)
 }
 
+func FetchPDFByUID(cfg IMAPConfig, uid uint32) ([]Message, error) {
+	c, err := dialAndLogin(cfg)
+	if err != nil {
+		return nil, err
+	}
+	defer c.Logout()
+
+	if _, err := c.Select(cfg.folder(), true); err != nil {
+		return nil, fmt.Errorf("imap select: %w", err)
+	}
+	messages, _, err := fetchMessagesByUID(c, cfg, []uint32{uid}, 0)
+	return messages, err
+}
+
 // FetchPDFSince ищет письма с PDF от бухгалтера начиная с даты (включительно).
 // UID знать не нужно — IMAP SINCE. Возвращает сообщения и максимальный UID в ящике.
 func FetchPDFSince(cfg IMAPConfig, since time.Time) ([]Message, uint32, error) {

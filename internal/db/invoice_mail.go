@@ -44,7 +44,7 @@ func (d *Database) SetInvoiceMailUID(mailbox string, uid uint32) error {
 	_, err := d.DB.Exec(`
 		INSERT INTO invoice_mail_cursor (mailbox, last_uid, pending_uid)
 		VALUES (?, ?, NULL)
-		ON DUPLICATE KEY UPDATE last_uid = VALUES(last_uid), pending_uid = NULL
+		ON DUPLICATE KEY UPDATE last_uid = GREATEST(last_uid, VALUES(last_uid)), pending_uid = NULL
 	`, mailbox, uid)
 	return err
 }

@@ -87,9 +87,26 @@ func (im *Importer) poll() error {
 	}
 	lastUID := cursor.LastUID
 
-	messages, maxUID, err := mail.FetchNewPDF(im.IMAP, lastUID)
+	messages := make([]mail.Message, 0)
+	if cursor.PendingUID.Valid {
+		pendingUID := uint32(cursor.PendingUID.Int64)
+		pendingMessages, err := mail.FetchPDFByUID(im.IMAP, pendingUID)
+		if err != nil {
+			return fmt.Errorf("fetch pending draft UID %d: %w", pendingUID, err)
+		}
+		if len(pendingMessages) == 0 {
+			return fmt.Errorf("pending draft UID %d was not found in IMAP", pendingUID)
+		}
+		messages = append(messages, pendingMessages...)
+	}
+	newMessages, maxUID, err := mail.FetchNewPDF(im.IMAP, lastUID)
 	if err != nil {
 		return err
+	}
+	for _, msg := range newMessages {
+		if !cursor.PendingUID.Valid || int64(msg.UID) != cursor.PendingUID.Int64 {
+			messages = append(messages, msg)
+		}
 	}
 
 	pendingProcessed := false
@@ -153,8 +170,10 @@ func (im *Importer) poll() error {
 			if err := im.DB.CommitInvoiceMailUID(mailbox, msg.UID); err != nil {
 				return fmt.Errorf("commit cursor %d: %w", msg.UID, err)
 			}
-			lastUID = msg.UID
-			cursor.LastUID = msg.UID
+			if msg.UID > lastUID {
+				lastUID = msg.UID
+			}
+			cursor.LastUID = lastUID
 			cursor.PendingUID.Valid = false
 			if retryPending {
 				pendingProcessed = true
