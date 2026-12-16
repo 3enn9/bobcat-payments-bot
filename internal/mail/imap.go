@@ -155,6 +155,31 @@ func dialAndLogin(cfg IMAPConfig) (*imapclient.Client, error) {
 	return c, nil
 }
 
+func (s *Service) draftMessageExists(messageID string) (bool, error) {
+	cfg := IMAPConfig{
+		Host: s.IMAPHost,
+		Port: s.IMAPPort,
+		User: s.IMAPUser,
+		Pass: s.IMAPPass,
+	}
+	c, err := dialAndLogin(cfg)
+	if err != nil {
+		return false, err
+	}
+	defer c.Logout()
+
+	if _, err := c.Select("Drafts", true); err != nil {
+		return false, fmt.Errorf("select Drafts: %w", err)
+	}
+	criteria := imap.NewSearchCriteria()
+	criteria.Header.Set("Message-ID", messageID)
+	uids, err := c.UidSearch(criteria)
+	if err != nil {
+		return false, fmt.Errorf("search Drafts: %w", err)
+	}
+	return len(uids) > 0, nil
+}
+
 func fetchMessagesByUID(c *imapclient.Client, cfg IMAPConfig, uids []uint32, minUID uint32) ([]Message, uint32, error) {
 	wantedFrom := strings.ToLower(strings.TrimSpace(cfg.From))
 	var result []Message

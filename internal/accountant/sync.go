@@ -29,7 +29,7 @@ type TelegramInvoiceNotifier interface {
 }
 
 type DraftWriter interface {
-	SaveDraftPDFs(subject string, attachments []mail.DraftAttachment) error
+	SaveDraftPDFsWithKey(subject string, attachments []mail.DraftAttachment, key string) error
 }
 
 type Importer struct {
@@ -81,17 +81,31 @@ func (im *Importer) tick(ctx context.Context) {
 func (im *Importer) poll() error {
 	mailbox := im.mailbox()
 
-	lastUID, err := im.DB.GetInvoiceMailUID(mailbox)
+	cursor, err := im.DB.GetInvoiceMailCursor(mailbox)
 	if err != nil {
 		return fmt.Errorf("cursor: %w", err)
 	}
+	lastUID := cursor.LastUID
 
 	messages, maxUID, err := mail.FetchNewPDF(im.IMAP, lastUID)
 	if err != nil {
 		return err
 	}
 
+	pendingProcessed := false
 	for _, msg := range messages {
+		retryPending := cursor.PendingUID.Valid && cursor.PendingUID.Int64 == int64(msg.UID)
+		if cursor.PendingUID.Valid && !retryPending {
+			return fmt.Errorf("pending draft UID %d was not returned before UID %d", cursor.PendingUID.Int64, msg.UID)
+		}
+		if im.Drafts != nil && !retryPending {
+			if err := im.DB.SetPendingInvoiceMailUID(mailbox, msg.UID); err != nil {
+				return fmt.Errorf("save pending draft UID %d: %w", msg.UID, err)
+			}
+			cursor.PendingUID.Valid = true
+			cursor.PendingUID.Int64 = int64(msg.UID)
+		}
+
 		draftAttachments := make([]mail.DraftAttachment, 0, len(msg.Attachments))
 		draftSubject := ""
 		for _, att := range msg.Attachments {
@@ -99,7 +113,8 @@ func (im *Importer) poll() error {
 			if err != nil {
 				log.Printf("accountant uid=%d file=%s: %v", msg.UID, att.Filename, err)
 			}
-			if im.Drafts == nil || (err != nil && !errors.Is(err, errInvoiceUpdated)) {
+			canDraft := err == nil || errors.Is(err, errInvoiceUpdated) || (retryPending && errors.Is(err, db.ErrInvoiceExists))
+			if im.Drafts == nil || !canDraft {
 				continue
 			}
 
@@ -128,12 +143,28 @@ func (im *Importer) poll() error {
 			draftAttachments = append(draftAttachments, mail.DraftAttachment{FileName: name, PDF: stampedPDF})
 		}
 		if len(draftAttachments) > 0 {
-			if err := im.Drafts.SaveDraftPDFs(draftSubject, draftAttachments); err != nil {
+			key := fmt.Sprintf("%s:%d", mailbox, msg.UID)
+			if err := im.Drafts.SaveDraftPDFsWithKey(draftSubject, draftAttachments, key); err != nil {
 				log.Printf("accountant draft save uid=%d: %v", msg.UID, err)
+				return fmt.Errorf("save draft uid %d: %w", msg.UID, err)
+			}
+		}
+		if im.Drafts != nil {
+			if err := im.DB.CommitInvoiceMailUID(mailbox, msg.UID); err != nil {
+				return fmt.Errorf("commit cursor %d: %w", msg.UID, err)
+			}
+			lastUID = msg.UID
+			cursor.LastUID = msg.UID
+			cursor.PendingUID.Valid = false
+			if retryPending {
+				pendingProcessed = true
 			}
 		}
 	}
 
+	if cursor.PendingUID.Valid && !pendingProcessed {
+		return fmt.Errorf("pending draft UID %d was not found in IMAP results", cursor.PendingUID.Int64)
+	}
 	if maxUID > lastUID {
 		if err := im.DB.SetInvoiceMailUID(mailbox, maxUID); err != nil {
 			return fmt.Errorf("save cursor %d: %w", maxUID, err)

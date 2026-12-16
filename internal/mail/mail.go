@@ -3,8 +3,10 @@ package mail
 import (
 	"bufio"
 	"bytes"
+	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"mime"
 	"net"
@@ -118,12 +120,32 @@ func (s *Service) SaveDraftPDF(subject, fileName string, pdf []byte) error {
 
 // SaveDraftPDFs appends an unsent message with multiple PDF attachments to Drafts.
 func (s *Service) SaveDraftPDFs(subject string, attachments []DraftAttachment) error {
+	return s.saveDraftPDFs(subject, attachments, "")
+}
+
+func (s *Service) SaveDraftPDFsWithKey(subject string, attachments []DraftAttachment, key string) error {
+	return s.saveDraftPDFs(subject, attachments, key)
+}
+
+func (s *Service) saveDraftPDFs(subject string, attachments []DraftAttachment, key string) error {
 	if s == nil || s.IMAPHost == "" || s.IMAPUser == "" || s.IMAPPass == "" {
 		return fmt.Errorf("IMAP не настроен для сохранения черновиков")
 	}
 	subject = strings.TrimSpace(strings.NewReplacer("\r", " ", "\n", " ").Replace(subject))
 	if len(attachments) == 0 {
 		return fmt.Errorf("нет PDF для черновика")
+	}
+	messageID := ""
+	if key != "" {
+		digest := sha256.Sum256([]byte(key))
+		messageID = fmt.Sprintf("<paymentsbot-draft-%s@paymentsbot.local>", hex.EncodeToString(digest[:]))
+		exists, err := s.draftMessageExists(messageID)
+		if err != nil {
+			return fmt.Errorf("проверить черновик перед повтором: %w", err)
+		}
+		if exists {
+			return nil
+		}
 	}
 	from := s.From
 	if from == "" {
@@ -134,6 +156,9 @@ func (s *Service) SaveDraftPDFs(subject string, attachments []DraftAttachment) e
 	message.WriteString("From: " + from + "\r\n")
 	message.WriteString("Subject: " + mime.QEncoding.Encode("UTF-8", subject) + "\r\n")
 	message.WriteString("Date: " + time.Now().Format(time.RFC1123Z) + "\r\n")
+	if messageID != "" {
+		message.WriteString("Message-ID: " + messageID + "\r\n")
+	}
 	message.WriteString("MIME-Version: 1.0\r\n")
 	message.WriteString("Content-Type: multipart/mixed; boundary=\"" + boundary + "\"\r\n\r\n")
 	for _, attachment := range attachments {
