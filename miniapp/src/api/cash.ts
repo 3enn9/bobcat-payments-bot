@@ -27,8 +27,6 @@ type MutateCashResponse = {
   error?: string;
 };
 
-export const CASH_HISTORY_LIMIT = 20;
-
 async function loadWorkersResponse(
   response: Response,
 ): Promise<string[]> {
@@ -53,14 +51,14 @@ export async function fetchCashWorkers(): Promise<string[]> {
   return loadWorkersResponse(response);
 }
 
-export async function fetchWorkerCash(workerName: string): Promise<{
+export async function fetchWorkerCash(workerName: string, month: string): Promise<{
   balance: number;
   entries: CashEntry[];
   total: number;
 }> {
   const params = new URLSearchParams({
     worker: workerName,
-    limit: String(CASH_HISTORY_LIMIT),
+    month,
   });
   const response = await fetch(`/api/miniapp/cash?${params.toString()}`);
   const data = (await response.json()) as ListCashResponse;

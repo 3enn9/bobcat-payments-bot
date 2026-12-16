@@ -65,6 +65,36 @@ func (d *Database) ListWorkerCashEntries(workerName string, limit int) ([]Worker
 	return items, rows.Err()
 }
 
+func (d *Database) ListWorkerCashEntriesByMonth(workerName string, month time.Time) ([]WorkerCashEntry, error) {
+	workerName = strings.TrimSpace(workerName)
+	start := time.Date(month.Year(), month.Month(), 1, 0, 0, 0, 0, month.Location())
+	end := start.AddDate(0, 1, 0)
+	rows, err := d.DB.Query(`
+		SELECT e.id, e.worker_name, e.entry_type, e.amount, e.description,
+		       DATE_FORMAT(e.entry_date, '%Y-%m-%d') AS entry_date, e.created_at,
+		       COALESCE(link.kind, '') AS linked_kind
+		FROM worker_cash_entries e
+		LEFT JOIN bunker_haul_cash_entries link ON link.cash_entry_id = e.id
+		WHERE LOWER(e.worker_name) = LOWER(?)
+		  AND e.entry_date >= ? AND e.entry_date < ?
+		ORDER BY e.entry_date DESC, e.id DESC
+	`, workerName, start.Format("2006-01-02"), end.Format("2006-01-02"))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make([]WorkerCashEntry, 0)
+	for rows.Next() {
+		item, err := scanWorkerCashEntryWithLink(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
 func (d *Database) ListWorkerCashEntriesByDate(workerName, entryDate string) ([]WorkerCashEntry, error) {
 	workerName = strings.TrimSpace(workerName)
 	rows, err := d.DB.Query(`

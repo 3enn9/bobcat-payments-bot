@@ -135,6 +135,32 @@ func (h *MiniAppHandler) ListWorkerCash(w http.ResponseWriter, r *http.Request) 
 		})
 		return
 	}
+	if monthText := strings.TrimSpace(r.URL.Query().Get("month")); monthText != "" {
+		month, err := time.Parse("2006-01", monthText)
+		if err != nil {
+			http.Error(w, `{"success":false,"error":"Некорректный месяц"}`, http.StatusBadRequest)
+			return
+		}
+		entries, err := h.db.ListWorkerCashEntriesByMonth(workerName, month)
+		if err != nil {
+			log.Printf("list worker cash entries by month error: %v", err)
+			http.Error(w, `{"success":false,"error":"Ошибка загрузки"}`, http.StatusInternalServerError)
+			return
+		}
+		balance, err := h.db.GetWorkerCashBalance(workerName)
+		if err != nil {
+			log.Printf("worker cash balance error: %v", err)
+			http.Error(w, `{"success":false,"error":"Ошибка загрузки"}`, http.StatusInternalServerError)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"success": true,
+			"balance": balance,
+			"entries": entries,
+			"total":   len(entries),
+		})
+		return
+	}
 
 	limit := parseCashEntryLimit(r.URL.Query().Get("limit"))
 

@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import {
-  CASH_HISTORY_LIMIT,
   createCashEntry,
   deleteCashEntry,
   fetchCashWorkers,
@@ -17,6 +16,10 @@ function todayISO(): string {
   const m = String(now.getMonth() + 1).padStart(2, "0");
   const d = String(now.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
+}
+
+function currentMonthISO(): string {
+  return todayISO().slice(0, 7);
 }
 
 function formatMoney(value: number): string {
@@ -75,14 +78,15 @@ type EditDraft = {
   description: string;
 };
 
-async function reloadCash(workerName: string) {
-  const data = await fetchWorkerCash(workerName);
+async function reloadCash(workerName: string, month: string) {
+  const data = await fetchWorkerCash(workerName, month);
   return data;
 }
 
 export default function CashForm() {
   const [workerInput, setWorkerInput] = useState("");
   const [workerName, setWorkerName] = useState("");
+  const [selectedMonth, setSelectedMonth] = useState(currentMonthISO());
   const [balance, setBalance] = useState(0);
   const [entries, setEntries] = useState<CashEntry[]>([]);
   const [totalEntries, setTotalEntries] = useState(0);
@@ -156,7 +160,7 @@ export default function CashForm() {
       setLoading(true);
       setError("");
       try {
-        const data = await fetchWorkerCash(workerName);
+        const data = await fetchWorkerCash(workerName, selectedMonth);
         if (!cancelled) {
           setBalance(data.balance);
           setEntries(data.entries);
@@ -179,7 +183,7 @@ export default function CashForm() {
     return () => {
       cancelled = true;
     };
-  }, [workerName]);
+  }, [workerName, selectedMonth]);
 
   function selectWorker(name: string) {
     setWorkerName(name);
@@ -239,7 +243,7 @@ export default function CashForm() {
         entryDate,
       });
       setBalance(result.balance);
-      const data = await reloadCash(workerName);
+      const data = await reloadCash(workerName, selectedMonth);
       setEntries(data.entries);
       setTotalEntries(data.total);
       setAmount("");
@@ -298,7 +302,7 @@ export default function CashForm() {
         entryDate: editDraft.entryDate,
       });
       setBalance(result.balance);
-      const data = await reloadCash(workerName);
+      const data = await reloadCash(workerName, selectedMonth);
       setEntries(data.entries);
       setTotalEntries(data.total);
       cancelEdit();
@@ -318,7 +322,7 @@ export default function CashForm() {
     try {
       const result = await deleteCashEntry(id, workerName);
       setBalance(result.balance);
-      const data = await reloadCash(workerName);
+      const data = await reloadCash(workerName, selectedMonth);
       setEntries(data.entries);
       setTotalEntries(data.total);
       if (editingId === id) {
@@ -486,18 +490,24 @@ export default function CashForm() {
 
           <section className="cash-history">
             <div className="cash-history-head">
-              <h2>Последние операции</h2>
+              <h2>Операции за месяц</h2>
+              <label className="invoice-field cash-month-picker">
+                <span>Месяц</span>
+                <input
+                  type="month"
+                  value={selectedMonth}
+                  onChange={(event) => setSelectedMonth(event.target.value)}
+                />
+              </label>
               {totalEntries > 0 && (
                 <span className="cash-history-note">
-                  {totalEntries > CASH_HISTORY_LIMIT
-                    ? `Показаны ${CASH_HISTORY_LIMIT} из ${totalEntries}`
-                    : `${totalEntries} ${totalEntries === 1 ? "запись" : totalEntries < 5 ? "записи" : "записей"}`}
+                  {`${totalEntries} ${totalEntries === 1 ? "операция" : totalEntries < 5 ? "операции" : "операций"}`}
                 </span>
               )}
             </div>
 
             {entries.length === 0 ? (
-              <p className="placeholder">Записей пока нет.</p>
+              <p className="placeholder">За этот месяц операций нет.</p>
             ) : (
               <ul className="cash-list">
                 {entries.map((item) => {
