@@ -139,10 +139,7 @@ func (s *Service) saveDraftPDFs(subject string, attachments []DraftAttachment, k
 	if key != "" {
 		digest := sha256.Sum256([]byte(key))
 		messageID = fmt.Sprintf("<paymentsbot-draft-%s@paymentsbot.local>", hex.EncodeToString(digest[:]))
-		exists, err := s.draftMessageExists(messageID)
-		if err != nil {
-			return fmt.Errorf("проверить черновик перед повтором: %w", err)
-		}
+		exists, _ := s.draftMessageExists(messageID)
 		if exists {
 			return nil
 		}
@@ -176,7 +173,19 @@ func (s *Service) saveDraftPDFs(subject string, attachments []DraftAttachment, k
 	}
 	message.WriteString("\r\n--" + boundary + "--\r\n")
 
-	return s.appendToIMAP("Drafts", "(\\Draft)", message.Bytes())
+	appendErr := s.appendToIMAP("Drafts", "(\\Draft)", message.Bytes())
+	if appendErr == nil || messageID == "" {
+		return appendErr
+	}
+
+	exists, verifyErr := s.draftMessageExists(messageID)
+	if exists {
+		return nil
+	}
+	if verifyErr != nil {
+		return fmt.Errorf("append draft: %v; подтвердить результат: %w", appendErr, verifyErr)
+	}
+	return appendErr
 }
 
 func (s *Service) appendToIMAP(folder, flags string, message []byte) error {
