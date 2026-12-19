@@ -1,9 +1,7 @@
 package max
 
 import (
-	"PaymentsBot/internal/mail"
 	"context"
-	"errors"
 	"log"
 	"strings"
 	"time"
@@ -24,7 +22,7 @@ func isServiceRequest(text string) bool {
 func (m *MaxService) sendServiceRequestForAction(text string) error {
 	keyboard := m.Bot.Messages.NewKeyboardBuilder()
 	keyboard.AddRow().
-		AddCallback("Отправить", schemes.POSITIVE, serviceRequestSendPayload).
+		AddCallback("Черновик", schemes.POSITIVE, serviceRequestDraftPayload).
 		AddCallback("Удалить", schemes.NEGATIVE, serviceRequestDeletePayload)
 	message := maxbot.NewMessage().
 		SetChat(serviceRequestChatID).
@@ -36,9 +34,13 @@ func (m *MaxService) sendServiceRequestForAction(text string) error {
 	return nil
 }
 
-func (m *MaxService) handleServiceRequestSendCallback(upd *schemes.MessageCallbackUpdate) {
+func (m *MaxService) handleServiceRequestDraftCallback(upd *schemes.MessageCallbackUpdate) {
 	if upd.Message == nil || upd.GetChatID() != serviceRequestChatID {
 		m.answerCallback(upd, "Заявка доступна только в нужной группе")
+		return
+	}
+	if strings.TrimSpace(upd.Message.Body.Mid) == "" {
+		m.answerCallback(upd, "Не удалось определить сообщение заявки")
 		return
 	}
 	if m.mail == nil {
@@ -50,20 +52,15 @@ func (m *MaxService) handleServiceRequestSendCallback(upd *schemes.MessageCallba
 		m.answerCallback(upd, "Не удалось разобрать заявку")
 		return
 	}
-	if err := m.mail.SendText(serviceRequestEmail, subject, body); err != nil {
-		log.Printf("send service request email: %v", err)
-		var sentCopyErr *mail.SentCopyError
-		if errors.As(err, &sentCopyErr) {
-			m.setServiceRequestSavingCopy(upd.Message)
-			m.retryServiceRequestSaveCopy(*upd.Message, subject, body)
-			m.answerCallback(upd, "Письмо отправлено. Бот продолжит сохранять копию автоматически")
-			return
-		}
-		m.answerCallback(upd, "Не удалось отправить письмо")
+	if err := m.mail.SaveDraftTextWithKey(serviceRequestDraftRecipient, subject, body, upd.Message.Body.Mid); err != nil {
+		log.Printf("create service request draft: %v", err)
+		m.setServiceRequestSavingDraft(upd.Message)
+		m.retryServiceRequestDraft(*upd.Message, subject, body)
+		m.answerCallback(upd, "Не удалось сохранить черновик. Бот продолжит попытки автоматически")
 		return
 	}
-	m.markServiceRequestSent(upd.Message)
-	m.answerCallback(upd, "Письмо отправлено на "+serviceRequestEmail)
+	m.markServiceRequestDraftCreated(upd.Message)
+	m.answerCallback(upd, "Черновик создан для "+serviceRequestDraftRecipient)
 }
 
 func serviceRequestEmailParts(text string) (string, string, bool) {
@@ -73,39 +70,39 @@ func serviceRequestEmailParts(text string) (string, string, bool) {
 	return subject, body, ok && subject != "" && body != ""
 }
 
-func (m *MaxService) markServiceRequestSent(message *schemes.Message) {
+func (m *MaxService) markServiceRequestDraftCreated(message *schemes.Message) {
 	messageID := strings.TrimSpace(message.Body.Mid)
 	if messageID != "" {
-		updatedText := strings.TrimSpace(message.Body.Text) + "\n\n✅ Отправлено"
+		updatedText := strings.TrimSpace(message.Body.Text) + "\n\n✅ Черновик создан"
 		if err := m.Bot.Messages.EditMessage(context.Background(), messageID, maxbot.NewMessage().SetText(updatedText)); err != nil {
-			log.Printf("mark service request sent message id=%s: %v", messageID, err)
+			log.Printf("mark service request draft created message id=%s: %v", messageID, err)
 		}
 	}
 }
 
-func (m *MaxService) setServiceRequestSavingCopy(message *schemes.Message) {
+func (m *MaxService) setServiceRequestSavingDraft(message *schemes.Message) {
 	messageID := strings.TrimSpace(message.Body.Mid)
 	if messageID == "" {
 		return
 	}
-	text := strings.TrimSpace(message.Body.Text) + "\n\n📨 Письмо отправлено. Сохраняю копию в «Отправленные»…"
+	text := strings.TrimSpace(message.Body.Text) + "\n\n📝 Создаю черновик…"
 	edit := maxbot.NewMessage().SetText(text)
 	if err := m.Bot.Messages.EditMessage(context.Background(), messageID, edit); err != nil {
-		log.Printf("show service request saving status message id=%s: %v", messageID, err)
+		log.Printf("show service request draft status message id=%s: %v", messageID, err)
 	}
 }
 
-func (m *MaxService) retryServiceRequestSaveCopy(message schemes.Message, subject, body string) {
+func (m *MaxService) retryServiceRequestDraft(message schemes.Message, subject, body string) {
 	go func() {
 		delay := 10 * time.Second
 		for {
 			time.Sleep(delay)
-			if err := m.mail.SaveSentText(serviceRequestEmail, subject, body); err == nil {
-				m.markServiceRequestSent(&message)
-				log.Printf("service request email copy saved message id=%s", message.Body.Mid)
+			if err := m.mail.SaveDraftTextWithKey(serviceRequestDraftRecipient, subject, body, message.Body.Mid); err == nil {
+				m.markServiceRequestDraftCreated(&message)
+				log.Printf("service request draft created message id=%s", message.Body.Mid)
 				return
 			} else {
-				log.Printf("retry saving service request email copy message id=%s: %v", message.Body.Mid, err)
+				log.Printf("retry creating service request draft message id=%s: %v", message.Body.Mid, err)
 			}
 			if delay < 15*time.Minute {
 				delay *= 2

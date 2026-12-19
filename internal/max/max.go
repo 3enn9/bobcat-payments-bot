@@ -30,8 +30,8 @@ const bunkerHaulsChatID int64 = -72500542391615
 const bunkerHaulReportsChatID int64 = -81463756864224
 const bunkerHaulReportDeletePayload = "bunker_report:delete"
 const serviceRequestChatID int64 = -75696219962080
-const serviceRequestEmail = "zenin.nickita2013@yandex.ru"
-const serviceRequestSendPayload = "service_request:send"
+const serviceRequestDraftRecipient = "ratavina@mail.ru"
+const serviceRequestDraftPayload = "service_request:draft"
 const serviceRequestDeletePayload = "service_request:delete"
 
 func NewMaxService(token string, payments *payments.PaymentsService, database *db.Database, mailService *mail.Service) (*MaxService, error) {
@@ -208,8 +208,8 @@ func (m *MaxService) Updates(update schemes.UpdateInterface) error {
 	case *schemes.MessageCallbackUpdate:
 		if strings.TrimSpace(upd.Callback.Payload) == bunkerHaulReportDeletePayload {
 			m.handleBunkerHaulReportDeleteCallback(upd)
-		} else if strings.TrimSpace(upd.Callback.Payload) == serviceRequestSendPayload {
-			m.handleServiceRequestSendCallback(upd)
+		} else if strings.TrimSpace(upd.Callback.Payload) == serviceRequestDraftPayload {
+			m.handleServiceRequestDraftCallback(upd)
 		} else if strings.TrimSpace(upd.Callback.Payload) == serviceRequestDeletePayload {
 			m.handleServiceRequestDeleteCallback(upd)
 		} else {

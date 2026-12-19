@@ -112,62 +112,54 @@ func (s *Service) SendPDF(to, subject, fileName string, pdf []byte) error {
 	return nil
 }
 
-// SendText sends a plain text email and saves a copy in the IMAP Sent folder.
-func (s *Service) SendText(to, subject, text string) error {
-	if !s.Enabled() {
-		return fmt.Errorf("SMTP не настроен")
+// SaveDraftTextWithKey appends a plain text draft with a recipient to IMAP Drafts.
+// The key makes retries idempotent by assigning the same Message-ID each time.
+func (s *Service) SaveDraftTextWithKey(to, subject, text, key string) error {
+	if s == nil || s.IMAPHost == "" || s.IMAPUser == "" || s.IMAPPass == "" {
+		return fmt.Errorf("IMAP не настроен для сохранения черновиков")
 	}
-	to, message, err := s.buildTextMessage(to, subject, text)
-	if err != nil {
-		return err
-	}
-
-	port := s.Port
-	if port == "" {
-		port = "587"
-	}
-	addr := net.JoinHostPort(s.Host, port)
-	auth := smtp.PlainAuth("", s.User, s.Pass, s.Host)
-	var sendErr error
-	if port == "465" {
-		sendErr = sendTLS(addr, s.From, []string{to}, message, auth)
-	} else {
-		sendErr = smtp.SendMail(addr, auth, s.From, []string{to}, message)
-	}
-	if sendErr != nil {
-		return sendErr
-	}
-	if err := s.appendToIMAP("Sent", "(\\Seen)", message); err != nil {
-		return &SentCopyError{Err: err}
-	}
-	return nil
-}
-
-// SaveSentText stores a copy of an already-sent plain text email in IMAP Sent.
-func (s *Service) SaveSentText(to, subject, text string) error {
-	_, message, err := s.buildTextMessage(to, subject, text)
-	if err != nil {
-		return err
-	}
-	return s.appendToIMAP("Sent", "(\\Seen)", message)
-}
-
-func (s *Service) buildTextMessage(to, subject, text string) (string, []byte, error) {
 	to = strings.TrimSpace(to)
 	if to == "" {
-		return "", nil, fmt.Errorf("пустой email получателя")
+		return fmt.Errorf("пустой email получателя")
 	}
 	subject = strings.TrimSpace(strings.NewReplacer("\r", " ", "\n", " ").Replace(subject))
+	if subject == "" || key == "" {
+		return fmt.Errorf("пустая тема или ключ черновика")
+	}
+	digest := sha256.Sum256([]byte(key))
+	messageID := fmt.Sprintf("<paymentsbot-draft-%s@paymentsbot.local>", hex.EncodeToString(digest[:]))
+	exists, _ := s.draftMessageExists(messageID)
+	if exists {
+		return nil
+	}
+	from := s.From
+	if from == "" {
+		from = s.IMAPUser
+	}
 
 	var body bytes.Buffer
-	body.WriteString("From: " + s.From + "\r\n")
+	body.WriteString("From: " + from + "\r\n")
 	body.WriteString("To: " + to + "\r\n")
 	body.WriteString("Subject: " + mime.QEncoding.Encode("UTF-8", subject) + "\r\n")
+	body.WriteString("Date: " + time.Now().Format(time.RFC1123Z) + "\r\n")
+	body.WriteString("Message-ID: " + messageID + "\r\n")
 	body.WriteString("MIME-Version: 1.0\r\n")
 	body.WriteString("Content-Type: text/plain; charset=UTF-8\r\n")
 	body.WriteString("Content-Transfer-Encoding: 8bit\r\n\r\n")
 	body.WriteString(strings.ReplaceAll(text, "\n", "\r\n"))
-	return to, body.Bytes(), nil
+
+	appendErr := s.appendToIMAP("Drafts", "(\\Draft)", body.Bytes())
+	if appendErr == nil {
+		return nil
+	}
+	exists, verifyErr := s.draftMessageExists(messageID)
+	if exists {
+		return nil
+	}
+	if verifyErr != nil {
+		return fmt.Errorf("append draft: %v; confirm result: %w", appendErr, verifyErr)
+	}
+	return appendErr
 }
 
 // SaveDraftPDF appends an unsent message with one PDF attachment to Drafts.
