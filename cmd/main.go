@@ -52,7 +52,18 @@ func main() {
 		log.Fatalf("error create tgbot %v", err)
 	}
 
-	maxBotService, err := max2.NewMaxService(cf.MaxToken, paymentsService, dbInstance)
+	mailService := mailpkg.NewService(
+		cf.SMTPHost,
+		cf.SMTPPort,
+		cf.SMTPUser,
+		cf.SMTPPass,
+		cf.SMTPFrom,
+		cf.IMAPHost,
+		cf.IMAPPort,
+		cf.IMAPUser,
+		cf.IMAPPass,
+	)
+	maxBotService, err := max2.NewMaxService(cf.MaxToken, paymentsService, dbInstance, mailService)
 	if err != nil {
 		log.Fatalf("error create maxbot %v", err)
 	}
@@ -66,17 +77,6 @@ func main() {
 	banksHandler := handlers.NewBanksHandler(incomingWebhookQueue)
 	telegramHandler := handlers.NewTelegramHandler(tgBotService)
 	maxHandler := handlers.NewMaxHandler(maxBotService)
-	mailService := mailpkg.NewService(
-		cf.SMTPHost,
-		cf.SMTPPort,
-		cf.SMTPUser,
-		cf.SMTPPass,
-		cf.SMTPFrom,
-		cf.IMAPHost,
-		cf.IMAPPort,
-		cf.IMAPUser,
-		cf.IMAPPass,
-	)
 	miniAppHandler := handlers.NewMiniAppHandler(
 		dbInstance,
 		maxBotService,

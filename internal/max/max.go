@@ -3,6 +3,7 @@ package max
 import (
 	"PaymentsBot/internal/codexagent"
 	"PaymentsBot/internal/db"
+	"PaymentsBot/internal/mail"
 	"PaymentsBot/internal/payments"
 	"bytes"
 	"context"
@@ -22,13 +23,18 @@ type MaxService struct {
 	Chats    map[string]int64
 	payments *payments.PaymentsService
 	db       *db.Database
+	mail     *mail.Service
 }
 
 const bunkerHaulsChatID int64 = -72500542391615
 const bunkerHaulReportsChatID int64 = -81463756864224
 const bunkerHaulReportDeletePayload = "bunker_report:delete"
+const serviceRequestChatID int64 = -75696219962080
+const serviceRequestEmail = "zenin.nickita2013@yandex.ru"
+const serviceRequestSendPayload = "service_request:send"
+const serviceRequestDeletePayload = "service_request:delete"
 
-func NewMaxService(token string, payments *payments.PaymentsService, database *db.Database) (*MaxService, error) {
+func NewMaxService(token string, payments *payments.PaymentsService, database *db.Database, mailService *mail.Service) (*MaxService, error) {
 	api, err := maxbot.New(token)
 	if err != nil {
 		return nil, err
@@ -45,7 +51,7 @@ func NewMaxService(token string, payments *payments.PaymentsService, database *d
 		"Garage":        -78319159032544,
 		"Office":        -72499768411455,
 	}
-	return &MaxService{Bot: api, Chats: chats, payments: payments, db: database}, nil
+	return &MaxService{Bot: api, Chats: chats, payments: payments, db: database, mail: mailService}, nil
 }
 
 type PhotoUpload struct {
@@ -179,6 +185,11 @@ func (m *MaxService) Updates(update schemes.UpdateInterface) error {
 	switch upd := update.(type) {
 
 	case *schemes.MessageCreatedUpdate:
+		if upd.GetChatID() == serviceRequestChatID && !upd.Message.Sender.IsBot && isServiceRequest(upd.GetText()) {
+			if err := m.sendServiceRequestForAction(upd.GetText()); err != nil {
+				return err
+			}
+		}
 		if upd.GetChatID() == bunkerHaulsChatID {
 			if err := m.saveBunkerHaulMessage(upd); err != nil {
 				return err
@@ -197,6 +208,10 @@ func (m *MaxService) Updates(update schemes.UpdateInterface) error {
 	case *schemes.MessageCallbackUpdate:
 		if strings.TrimSpace(upd.Callback.Payload) == bunkerHaulReportDeletePayload {
 			m.handleBunkerHaulReportDeleteCallback(upd)
+		} else if strings.TrimSpace(upd.Callback.Payload) == serviceRequestSendPayload {
+			m.handleServiceRequestSendCallback(upd)
+		} else if strings.TrimSpace(upd.Callback.Payload) == serviceRequestDeletePayload {
+			m.handleServiceRequestDeleteCallback(upd)
 		} else {
 			m.handleDaysOffCallback(upd)
 		}
