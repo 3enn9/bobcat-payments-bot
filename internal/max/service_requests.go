@@ -52,6 +52,11 @@ func (m *MaxService) handleServiceRequestDraftCallback(upd *schemes.MessageCallb
 		m.answerCallback(upd, "Не удалось разобрать заявку")
 		return
 	}
+	messageID := strings.TrimSpace(upd.Message.Body.Mid)
+	if _, loaded := m.serviceRequestDrafts.LoadOrStore(messageID, struct{}{}); loaded {
+		m.answerCallback(upd, "Черновик уже создаётся или уже создан")
+		return
+	}
 	if err := m.mail.SaveDraftTextWithKey(serviceRequestDraftRecipient, subject, body, upd.Message.Body.Mid); err != nil {
 		log.Printf("create service request draft: %v", err)
 		m.setServiceRequestSavingDraft(upd.Message)

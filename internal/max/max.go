@@ -11,6 +11,7 @@ import (
 	"io"
 	"log"
 	"strings"
+	"sync"
 	"time"
 
 	maxbot "github.com/max-messenger/max-bot-api-client-go"
@@ -18,12 +19,13 @@ import (
 )
 
 type MaxService struct {
-	Agent    *codexagent.Service
-	Bot      *maxbot.Api
-	Chats    map[string]int64
-	payments *payments.PaymentsService
-	db       *db.Database
-	mail     *mail.Service
+	Agent                *codexagent.Service
+	Bot                  *maxbot.Api
+	Chats                map[string]int64
+	payments             *payments.PaymentsService
+	db                   *db.Database
+	mail                 *mail.Service
+	serviceRequestDrafts sync.Map
 }
 
 const bunkerHaulsChatID int64 = -72500542391615
