@@ -32,6 +32,7 @@ const bunkerHaulsChatID int64 = -72500542391615
 const bunkerHaulReportsChatID int64 = -81463756864224
 const bunkerHaulReportDeletePayload = "bunker_report:delete"
 const serviceRequestChatID int64 = -75696219962080
+const serviceRequestAuthorID int64 = 242575328
 const serviceRequestDraftRecipient = "ratavina@mail.ru"
 const serviceRequestDraftPayload = "service_request:draft"
 const serviceRequestDeletePayload = "service_request:delete"
@@ -187,7 +188,7 @@ func (m *MaxService) Updates(update schemes.UpdateInterface) error {
 	switch upd := update.(type) {
 
 	case *schemes.MessageCreatedUpdate:
-		if upd.GetChatID() == serviceRequestChatID && !upd.Message.Sender.IsBot && isServiceRequest(upd.GetText()) {
+		if upd.GetChatID() == serviceRequestChatID && upd.Message.Sender.UserId == serviceRequestAuthorID && !upd.Message.Sender.IsBot && isServiceRequest(upd.GetText()) {
 			if err := m.sendServiceRequestForAction(upd.GetText()); err != nil {
 				return err
 			}
