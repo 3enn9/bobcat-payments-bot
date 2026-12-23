@@ -317,7 +317,7 @@ export default function UnpaidInvoicesTable() {
                             </ul>
                           )}
                           <div className="invoice-row-actions">
-                            <button type="button" className="secondary-button" disabled={hidingId !== null} onClick={(event) => { event.stopPropagation(); void toggleHidden(inv); }}>
+                            <button type="button" className="secondary-button invoice-send-button" disabled={hidingId !== null} onClick={(event) => { event.stopPropagation(); void toggleHidden(inv); }}>
                               {hidingId === inv.id ? "…" : inv.status === "hide" ? "Показать" : "Скрыть"}
                             </button>
                             <button
