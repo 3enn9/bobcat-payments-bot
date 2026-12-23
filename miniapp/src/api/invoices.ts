@@ -123,6 +123,7 @@ export type UnpaidInvoice = {
   total: number;
   paidAmount: number;
   remainingAmount: number;
+  status: "open" | "hide";
 };
 
 export type UnpaidBuyerFirm = {
@@ -222,14 +223,22 @@ export async function sendInvoiceByEmail(
 
 export async function listUnpaidInvoices(
   supplierId: number,
+  showHidden = false,
 ): Promise<UnpaidInvoice[]> {
   const params = new URLSearchParams({ supplierId: String(supplierId) });
+  if (showHidden) params.set("showHidden", "1");
   const response = await fetch(`/api/miniapp/invoices/unpaid?${params}`);
   const data = (await response.json()) as UnpaidInvoicesResponse;
   if (!response.ok || !data.success) {
     throw new Error(data.error || "Не удалось загрузить счета");
   }
   return data.invoices ?? [];
+}
+
+export async function setInvoiceHidden(invoiceId: number, hidden: boolean): Promise<void> {
+  const response = await fetch(`/api/miniapp/invoices/${invoiceId}/${hidden ? "hide" : "unhide"}`, { method: "POST" });
+  const data = (await response.json()) as CancelInvoiceResponse;
+  if (!response.ok || !data.success) throw new Error(data.error || "Не удалось изменить видимость счёта");
 }
 
 export async function cancelInvoice(invoiceId: number): Promise<void> {

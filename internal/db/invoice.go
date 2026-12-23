@@ -102,6 +102,34 @@ func (d *Database) CancelOpenInvoice(id int64) error {
 	return nil
 }
 
+// SetInvoiceHidden keeps the invoice payable while excluding it from unpaid reports.
+func (d *Database) SetInvoiceHidden(id int64, hidden bool) error {
+	fromStatus, toStatus := "open", "hide"
+	if !hidden {
+		fromStatus, toStatus = "hide", "open"
+	}
+	result, err := d.DB.Exec(`
+		UPDATE invoices
+		SET status = ?
+		WHERE id = ?
+		  AND status = ?
+		  AND ROUND(total - IFNULL((
+		    SELECT SUM(amount) FROM invoice_payment_allocations WHERE invoice_id = ?
+		  ), 0), 2) > 0
+	`, toStatus, id, fromStatus, id)
+	if err != nil {
+		return err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return ErrInvoiceNotOpen
+	}
+	return nil
+}
+
 func (d *Database) SearchInvoiceBanks(q string, supplierID int64, limit int) ([]InvoiceBank, error) {
 	if limit <= 0 || limit > 50 {
 		limit = 20
