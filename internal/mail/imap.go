@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/textproto"
 	"strings"
 	"time"
@@ -158,10 +159,11 @@ func FetchPDFSince(cfg IMAPConfig, since time.Time) ([]Message, uint32, error) {
 }
 
 func dialAndLogin(cfg IMAPConfig) (*imapclient.Client, error) {
-	c, err := imapclient.DialTLS(cfg.addr(), nil)
+	c, err := imapclient.DialWithDialerTLS(&net.Dialer{Timeout: 30 * time.Second}, cfg.addr(), nil)
 	if err != nil {
 		return nil, fmt.Errorf("imap dial: %w", err)
 	}
+	c.Timeout = 60 * time.Second
 	if err := c.Login(cfg.User, cfg.Pass); err != nil {
 		_ = c.Logout()
 		return nil, fmt.Errorf("imap login: %w", err)

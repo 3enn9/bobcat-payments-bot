@@ -73,12 +73,12 @@ func (im *Importer) tick(ctx context.Context) {
 	if err := ctx.Err(); err != nil {
 		return
 	}
-	if err := im.poll(); err != nil {
+	if err := im.poll(ctx); err != nil {
 		log.Printf("accountant imap: %v", err)
 	}
 }
 
-func (im *Importer) poll() error {
+func (im *Importer) poll(ctx context.Context) error {
 	mailbox := im.mailbox()
 
 	cursor, err := im.DB.GetInvoiceMailCursor(mailbox)
@@ -99,17 +99,14 @@ func (im *Importer) poll() error {
 		}
 		messages = append(messages, pendingMessages...)
 	}
-	newMessages, maxUID, err := mail.FetchNewPDF(im.IMAP, lastUID)
-	if err != nil {
-		return err
-	}
-	for _, msg := range newMessages {
-		if !cursor.PendingUID.Valid || int64(msg.UID) != cursor.PendingUID.Int64 {
-			messages = append(messages, msg)
+	maxUID := lastUID
+	if !cursor.PendingUID.Valid {
+		messages, maxUID, err = mail.FetchNewPDF(im.IMAP, lastUID)
+		if err != nil {
+			return err
 		}
 	}
 
-	pendingProcessed := false
 	for _, msg := range messages {
 		retryPending := cursor.PendingUID.Valid && cursor.PendingUID.Int64 == int64(msg.UID)
 		if cursor.PendingUID.Valid && !retryPending {
@@ -161,9 +158,8 @@ func (im *Importer) poll() error {
 		}
 		if len(draftAttachments) > 0 {
 			key := fmt.Sprintf("%s:%d", mailbox, msg.UID)
-			if err := im.Drafts.SaveDraftPDFsWithKey(draftSubject, draftAttachments, key); err != nil {
-				log.Printf("accountant draft save uid=%d: %v", msg.UID, err)
-				return fmt.Errorf("save draft uid %d: %w", msg.UID, err)
+			if err := im.saveDraftUntilSuccess(ctx, key, draftSubject, draftAttachments, 45*time.Second); err != nil {
+				return err
 			}
 		}
 		if im.Drafts != nil {
@@ -175,15 +171,9 @@ func (im *Importer) poll() error {
 			}
 			cursor.LastUID = lastUID
 			cursor.PendingUID.Valid = false
-			if retryPending {
-				pendingProcessed = true
-			}
 		}
 	}
 
-	if cursor.PendingUID.Valid && !pendingProcessed {
-		return fmt.Errorf("pending draft UID %d was not found in IMAP results", cursor.PendingUID.Int64)
-	}
 	if maxUID > lastUID {
 		if err := im.DB.SetInvoiceMailUID(mailbox, maxUID); err != nil {
 			return fmt.Errorf("save cursor %d: %w", maxUID, err)
@@ -192,10 +182,37 @@ func (im *Importer) poll() error {
 	return nil
 }
 
+// Keep the prepared PDFs across retries. The pending UID survives a restart.
+func (im *Importer) saveDraftUntilSuccess(ctx context.Context, key, subject string, attachments []mail.DraftAttachment, delay time.Duration) error {
+	for attempt := 1; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		err := im.Drafts.SaveDraftPDFsWithKey(subject, attachments, key)
+		if err == nil {
+			log.Printf("accountant draft saved key=%s attempt=%d", key, attempt)
+			return nil
+		}
+		log.Printf("accountant draft save key=%s attempt=%d retry in %s: %v", key, attempt, delay, err)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(delay):
+		}
+	}
+}
+
 // backfillQuiet тянет счета с почты с даты since без уведомлений в группу.
 // После прогона ставит курсор на конец ящика, чтобы обычный poll не повторил всё.
 func (im *Importer) backfillQuiet(since time.Time) error {
 	mailbox := im.mailbox()
+	cursor, err := im.DB.GetInvoiceMailCursor(mailbox)
+	if err != nil {
+		return err
+	}
+	if cursor.PendingUID.Valid {
+		return fmt.Errorf("skipping backfill for pending draft UID %d", cursor.PendingUID.Int64)
+	}
 	log.Printf("accountant backfill quiet since %s ...", since.Format("2006-01-02"))
 
 	messages, maxUID, err := mail.FetchPDFSince(im.IMAP, since)

@@ -189,7 +189,10 @@ func (s *Service) saveDraftPDFs(subject string, attachments []DraftAttachment, k
 	if key != "" {
 		digest := sha256.Sum256([]byte(key))
 		messageID = fmt.Sprintf("<paymentsbot-draft-%s@paymentsbot.local>", hex.EncodeToString(digest[:]))
-		exists, _ := s.draftMessageExists(messageID)
+		exists, err := s.draftMessageExists(messageID)
+		if err != nil {
+			return fmt.Errorf("check existing PDF draft: %w", err)
+		}
 		if exists {
 			return nil
 		}
