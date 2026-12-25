@@ -41,7 +41,13 @@ func (h *MiniAppHandler) ListUnpaidInvoices(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	invoices, err := h.db.ListOpenInvoicesForSupplier(supplierID, "", "")
+	var invoices []db.MatchInvoiceItem
+	var err error
+	if r.URL.Query().Get("showHidden") == "1" {
+		invoices, err = h.db.ListInvoicesIncludingHidden(supplierID)
+	} else {
+		invoices, err = h.db.ListOpenInvoicesForSupplier(supplierID, "", "")
+	}
 	if err != nil {
 		http.Error(w, `{"success":false,"error":"Ошибка загрузки счетов"}`, http.StatusInternalServerError)
 		return
@@ -112,9 +118,9 @@ func (h *MiniAppHandler) ListMatchData(w http.ResponseWriter, r *http.Request) {
 	if paymentID > 0 {
 		anyPayer := strings.TrimSpace(r.URL.Query().Get("anyPayer")) == "1"
 		if anyPayer {
-			invoices, err = h.db.ListOpenInvoicesForSupplier(supplierID, "", "")
+			invoices, err = h.db.ListPayableInvoicesForSupplier(supplierID, "", "")
 		} else {
-			invoices, err = h.db.ListOpenInvoicesForSupplier(supplierID, payerINN, payerName)
+			invoices, err = h.db.ListPayableInvoicesForSupplier(supplierID, payerINN, payerName)
 		}
 		if err != nil {
 			http.Error(w, `{"success":false,"error":"Ошибка загрузки счетов"}`, http.StatusInternalServerError)

@@ -47,6 +47,7 @@ type MatchInvoiceItem struct {
 	Total             float64   `json:"total"`
 	PaidAmount        float64   `json:"paidAmount"`
 	RemainingAmount   float64   `json:"remainingAmount"`
+	Status            string    `json:"status"`
 }
 
 func roundMoney(v float64) float64 {
@@ -161,6 +162,19 @@ func (d *Database) ListUnmatchedPaymentsForSupplier(supplierID int64) ([]MatchPa
 
 // ListOpenInvoicesForSupplier — счета с остатком к оплате; если payerINN задан — только этого покупателя.
 func (d *Database) ListOpenInvoicesForSupplier(supplierID int64, payerINN, payerName string) ([]MatchInvoiceItem, error) {
+	return d.listInvoicesForSupplier(supplierID, payerINN, payerName, false)
+}
+
+// ListPayableInvoicesForSupplier includes hidden invoices for payment matching.
+func (d *Database) ListPayableInvoicesForSupplier(supplierID int64, payerINN, payerName string) ([]MatchInvoiceItem, error) {
+	return d.listInvoicesForSupplier(supplierID, payerINN, payerName, true)
+}
+
+func (d *Database) ListInvoicesIncludingHidden(supplierID int64) ([]MatchInvoiceItem, error) {
+	return d.listInvoicesForSupplier(supplierID, "", "", true)
+}
+
+func (d *Database) listInvoicesForSupplier(supplierID int64, payerINN, payerName string, includeHidden bool) ([]MatchInvoiceItem, error) {
 	query := `
 		SELECT i.id, i.number, i.invoice_date, i.buyer_name, i.buyer_inn,
 		       (i.is_regular_customer = 'да') AS is_regular_customer, i.total,
@@ -170,8 +184,12 @@ func (d *Database) ListOpenInvoicesForSupplier(supplierID int64, payerINN, payer
 		FROM invoices i
 		LEFT JOIN invoice_payment_allocations a ON a.invoice_id = i.id
 		WHERE i.supplier_id = ?
-		  AND i.status = 'open'
 	`
+	if includeHidden {
+		query += ` AND i.status IN ('open', 'hide')`
+	} else {
+		query += ` AND i.status = 'open'`
+	}
 	args := []any{supplierID}
 
 	payerINN = strings.TrimSpace(payerINN)
@@ -208,9 +226,10 @@ func (d *Database) ListOpenInvoicesForSupplier(supplierID int64, payerINN, payer
 		); err != nil {
 			return nil, err
 		}
-		if status != "open" {
+		if status != "open" && !(includeHidden && status == "hide") {
 			continue
 		}
+		item.Status = status
 		result = append(result, item)
 	}
 	return result, rows.Err()
@@ -232,7 +251,7 @@ func (d *Database) OpenInvoiceBalanceBetween(innA, innB string) (float64, error)
 		    WHERE s.inn IN (?, ?)
 		      AND i.buyer_inn IN (?, ?)
 		      AND s.inn <> i.buyer_inn
-		      AND i.status = 'open'
+		      AND i.status IN ('open', 'hide')
 		    GROUP BY i.id, i.total
 		    HAVING remaining > 0
 		  ) invoice_balances
@@ -349,7 +368,7 @@ func (d *Database) MatchPaymentToInvoices(paymentID int64, invoiceIDs []int64, a
 			_ = rows.Close()
 			return err
 		}
-		if status != "open" {
+		if status != "open" && status != "hide" {
 			_ = rows.Close()
 			return ErrInvoiceAlreadyPaid
 		}

@@ -130,6 +130,16 @@ func NewRouter(
 	).Methods(http.MethodPost, http.MethodOptions)
 
 	router.HandleFunc(
+		"/api/miniapp/invoices/{id}/hide",
+		miniApp.SetInvoiceHidden(true),
+	).Methods(http.MethodPost, http.MethodOptions)
+
+	router.HandleFunc(
+		"/api/miniapp/invoices/{id}/unhide",
+		miniApp.SetInvoiceHidden(false),
+	).Methods(http.MethodPost, http.MethodOptions)
+
+	router.HandleFunc(
 		"/api/miniapp/invoices/{id}/send",
 		miniApp.SendOpenInvoiceEmail,
 	).Methods(http.MethodPost, http.MethodOptions)

@@ -5,6 +5,7 @@ import {
   listUnpaidFirms,
   listUnpaidInvoices,
   sendInvoiceByEmail,
+  setInvoiceHidden,
   type InvoiceLine,
   type UnpaidFirm,
   type UnpaidInvoice,
@@ -76,6 +77,8 @@ export default function UnpaidInvoicesTable() {
   const [pendingCancel, setPendingCancel] = useState<UnpaidInvoice | null>(null);
   const [sendingInvoiceId, setSendingInvoiceId] = useState<number | null>(null);
   const [sendNotice, setSendNotice] = useState("");
+  const [showHidden, setShowHidden] = useState(false);
+  const [hidingId, setHidingId] = useState<number | null>(null);
 
   useEffect(() => {
     void listUnpaidFirms()
@@ -97,11 +100,25 @@ export default function UnpaidInvoicesTable() {
     setLoading(true);
     setError("");
     setExpandedId(null);
-    void listUnpaidInvoices(supplierId)
+    void listUnpaidInvoices(supplierId, showHidden)
       .then(setInvoices)
       .catch((err: Error) => setError(err.message))
       .finally(() => setLoading(false));
-  }, [supplierId]);
+  }, [supplierId, showHidden]);
+
+  async function toggleHidden(invoice: UnpaidInvoice) {
+    setHidingId(invoice.id);
+    setError("");
+    try {
+      await setInvoiceHidden(invoice.id, invoice.status !== "hide");
+      setInvoices((current) => current.filter((item) => item.id !== invoice.id));
+      if (expandedId === invoice.id) setExpandedId(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Не удалось изменить видимость счёта");
+    } finally {
+      setHidingId(null);
+    }
+  }
 
   const visibleInvoices = useMemo(() => {
     const query = buyerQuery.trim().toLocaleLowerCase().replace(/ё/g, "е");
@@ -222,6 +239,7 @@ export default function UnpaidInvoicesTable() {
       )}
 
       {loading && <p className="invoice-hint">Загрузка…</p>}
+      {supplierId && <label className="invoice-field"><span><input type="checkbox" checked={showHidden} onChange={(event) => setShowHidden(event.target.checked)} /> Показывать скрытые счета</span></label>}
       {sendNotice && <p className="invoice-email-success">{sendNotice}</p>}
 
       {supplierId && !loading && invoices.length === 0 && !error && (
@@ -299,6 +317,9 @@ export default function UnpaidInvoicesTable() {
                             </ul>
                           )}
                           <div className="invoice-row-actions">
+                            <button type="button" className="secondary-button invoice-send-button" disabled={hidingId !== null} onClick={(event) => { event.stopPropagation(); void toggleHidden(inv); }}>
+                              {hidingId === inv.id ? "…" : inv.status === "hide" ? "Показать" : "Скрыть"}
+                            </button>
                             <button
                               type="button"
                               className="secondary-button invoice-send-button"
