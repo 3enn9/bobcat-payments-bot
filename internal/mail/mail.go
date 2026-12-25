@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"log"
 	"mime"
 	"net"
 	"net/smtp"
@@ -189,8 +190,10 @@ func (s *Service) saveDraftPDFs(subject string, attachments []DraftAttachment, k
 	if key != "" {
 		digest := sha256.Sum256([]byte(key))
 		messageID = fmt.Sprintf("<paymentsbot-draft-%s@paymentsbot.local>", hex.EncodeToString(digest[:]))
-		exists, _ := s.draftMessageExists(messageID)
-		if exists {
+		exists, err := s.draftMessageExists(messageID)
+		if err != nil {
+			log.Printf("PDF draft key=%s: checking for duplicates failed, proceeding with APPEND: %v", key, err)
+		} else if exists {
 			return nil
 		}
 	}
